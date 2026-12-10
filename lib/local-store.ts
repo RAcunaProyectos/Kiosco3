@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import Database from 'better-sqlite3';
 import { buildRecommendations, weekdayLabels, type DashboardData, type DashboardProduct } from '@/lib/analytics';
+import { computeNewPrice, type PriceScope, type PriceUpdateInput, type PriceUpdateResult } from '@/lib/pricing';
 
 type Db = InstanceType<typeof Database>;
 let db: Db | null | undefined;
@@ -27,6 +28,7 @@ function getDb() {
     try { db.exec('alter table cierres_caja add column ultimo_pago_id integer not null default 0'); } catch { /* la columna ya existe */ }
     try { db.exec('alter table productos add column medida real'); } catch { /* la columna ya existe */ }
     try { db.exec('alter table productos add column unidad_medida text'); } catch { /* la columna ya existe */ }
+    try { db.exec('alter table productos add column id_comerciante integer references comerciante(id)'); } catch { /* la columna ya existe */ }
   } catch {
     db = null;
   }
@@ -67,10 +69,60 @@ export function getSummaryByRange(from: string, to: string): DashboardData {
   return { salesCount: Number(totals.count || 0), revenue: Number(totals.revenue || 0), average: totals.count ? Number(totals.revenue) / Number(totals.count) : 0, credit: Number(credit.credit || 0), daily, recent: recent.map((row) => ({ id: `#V-${row.id}`, time: row.fecha, method: row.metodo_pago, total: Number(row.monto_total) })), topProducts: enriched, weekdays, hours: hours.map((row) => ({ hour: `${row.hour}:00`, value: Number(row.value || 0), sales: Number(row.sales || 0) })), payments: payments.map((row) => ({ method: row.method, value: Number(row.value || 0), sales: Number(row.sales || 0) })), recommendations: buildRecommendations(enriched, weekdays), source: 'local-empty' };
 }
 
-export function getProductPage(query = '', page = 1, pageSize = 25) { const sqlite = getDb(); if (!sqlite) return { rows: [], total: 0, page, pageSize }; const like = `%${query}%`; const where = query ? 'where nombre like ? or marca like ? or codigo_barra like ?' : ''; const args = query ? [like, like, like] : []; const total = (sqlite.prepare(`select count(*) as count from productos ${where}`).get(...args) as { count: number }).count; const rows = sqlite.prepare(`select id,codigo_barra as barcode,nombre as name,marca as brand,precio as price,medida as measure,unidad_medida as unit,coalesce((select sum(cantidad) from stock s where s.id_producto=productos.id),0) as stock from productos ${where} order by nombre limit ? offset ?`).all(...args, pageSize, (page - 1) * pageSize); return { rows, total, page, pageSize }; }
+export function getProductPage(query = '', page = 1, pageSize = 25) { const sqlite = getDb(); if (!sqlite) return { rows: [], total: 0, page, pageSize }; const like = `%${query}%`; const where = query ? 'where nombre like ? or marca like ? or codigo_barra like ?' : ''; const args = query ? [like, like, like] : []; const total = (sqlite.prepare(`select count(*) as count from productos ${where}`).get(...args) as { count: number }).count; const rows = sqlite.prepare(`select id,codigo_barra as barcode,nombre as name,marca as brand,precio as price,medida as measure,unidad_medida as unit,(select nombre from comerciante c where c.id=productos.id_comerciante) as supplier,coalesce((select sum(cantidad) from stock s where s.id_producto=productos.id),0) as stock from productos ${where} order by nombre limit ? offset ?`).all(...args, pageSize, (page - 1) * pageSize); return { rows, total, page, pageSize }; }
 
-export function createProduct(input: { name: string; barcode?: string; brand?: string; price: number; measure?: number; unit?: string }) { const sqlite = getDb(); if (!sqlite) throw new Error('Base local no disponible'); const result = sqlite.prepare('insert into productos (nombre,codigo_barra,marca,precio,medida,unidad_medida) values (?,?,?,?,?,?)').run(input.name.trim(), input.barcode?.trim() || null, input.brand?.trim() || null, input.price, input.measure || null, input.unit?.trim() || null); return String(result.lastInsertRowid); }
-export function importProducts(rows: { name: string; barcode?: string; brand?: string; price?: number; measure?: number; unit?: string }[]) { const sqlite = getDb(); if (!sqlite) throw new Error('Base local no disponible'); let created = 0; let updated = 0; const transaction = sqlite.transaction(() => { for (const row of rows) { const name = row.name.trim(); if (!name) continue; const barcode = row.barcode?.trim() || null; const existing = barcode ? sqlite.prepare('select id from productos where codigo_barra=?').get(barcode) as { id: number } | undefined : sqlite.prepare('select id from productos where lower(nombre)=lower(?)').get(name) as { id: number } | undefined; if (existing) { sqlite.prepare('update productos set nombre=?,codigo_barra=coalesce(?,codigo_barra),marca=coalesce(?,marca),precio=coalesce(?,precio),medida=coalesce(?,medida),unidad_medida=coalesce(?,unidad_medida) where id=?').run(name, barcode, row.brand?.trim() || null, Number.isFinite(row.price) ? row.price : null, Number.isFinite(row.measure) ? row.measure : null, row.unit?.trim() || null, existing.id); updated++; } else { sqlite.prepare('insert into productos (nombre,codigo_barra,marca,precio,medida,unidad_medida) values (?,?,?,?,?,?)').run(name, barcode, row.brand?.trim() || null, Number.isFinite(row.price) ? row.price : 0, Number.isFinite(row.measure) ? row.measure : null, row.unit?.trim() || null); created++; } } }); transaction(); return { created, updated }; }
+type ProductInput = { name: string; barcode?: string; brand?: string; price?: number; measure?: number; unit?: string; supplier?: string };
+
+/** Busca un proveedor por nombre (sin distinguir mayúsculas) y lo crea si no existe. */
+function localSupplierId(sqlite: Db, name?: string) {
+  const clean = name?.trim(); if (!clean) return null;
+  const existing = sqlite.prepare('select id from comerciante where lower(nombre)=lower(?)').get(clean) as { id: number } | undefined;
+  if (existing) return existing.id;
+  return Number(sqlite.prepare('insert into comerciante (nombre) values (?)').run(clean).lastInsertRowid);
+}
+
+function localSupplierExists(sqlite: Db, supplierId?: string) {
+  if (!supplierId) return null;
+  const row = sqlite.prepare('select id from comerciante where id=?').get(Number(supplierId)) as { id: number } | undefined;
+  if (!row) throw new Error('El proveedor no existe');
+  return row.id;
+}
+
+export function createProduct(input: { name: string; barcode?: string; brand?: string; price: number; measure?: number; unit?: string; supplierId?: string }) { const sqlite = getDb(); if (!sqlite) throw new Error('Base local no disponible'); const supplierId = localSupplierExists(sqlite, input.supplierId); const result = sqlite.prepare('insert into productos (nombre,codigo_barra,marca,precio,medida,unidad_medida,id_comerciante) values (?,?,?,?,?,?,?)').run(input.name.trim(), input.barcode?.trim() || null, input.brand?.trim() || null, input.price, input.measure || null, input.unit?.trim() || null, supplierId); return String(result.lastInsertRowid); }
+export function importProducts(rows: ProductInput[]) { const sqlite = getDb(); if (!sqlite) throw new Error('Base local no disponible'); let created = 0; let updated = 0; const transaction = sqlite.transaction(() => { for (const row of rows) { const name = row.name.trim(); if (!name) continue; const barcode = row.barcode?.trim() || null; const supplierId = localSupplierId(sqlite, row.supplier); const existing = barcode ? sqlite.prepare('select id from productos where codigo_barra=?').get(barcode) as { id: number } | undefined : sqlite.prepare('select id from productos where lower(nombre)=lower(?)').get(name) as { id: number } | undefined; if (existing) { sqlite.prepare('update productos set nombre=?,codigo_barra=coalesce(?,codigo_barra),marca=coalesce(?,marca),precio=coalesce(?,precio),medida=coalesce(?,medida),unidad_medida=coalesce(?,unidad_medida),id_comerciante=coalesce(?,id_comerciante) where id=?').run(name, barcode, row.brand?.trim() || null, Number.isFinite(row.price) ? row.price : null, Number.isFinite(row.measure) ? row.measure : null, row.unit?.trim() || null, supplierId, existing.id); updated++; } else { sqlite.prepare('insert into productos (nombre,codigo_barra,marca,precio,medida,unidad_medida,id_comerciante) values (?,?,?,?,?,?,?)').run(name, barcode, row.brand?.trim() || null, Number.isFinite(row.price) ? row.price : 0, Number.isFinite(row.measure) ? row.measure : null, row.unit?.trim() || null, supplierId); created++; } } }); transaction(); return { created, updated }; }
+
+export function getBrands() {
+  const sqlite = getDb(); if (!sqlite) return [];
+  return (sqlite.prepare("select distinct trim(marca) as brand from productos where trim(coalesce(marca,''))<>'' order by 1 collate nocase").all() as { brand: string }[]).map((row) => row.brand);
+}
+
+/** Productos alcanzados por un filtro de código(s), marca, proveedor o todos. */
+function localProductsInScope(sqlite: Db, scope: PriceScope, values: string[], supplierId?: string) {
+  const base = 'select id,nombre as name,codigo_barra as barcode,marca as brand,precio as price from productos';
+  if (scope === 'all') return sqlite.prepare(`${base} order by nombre`).all() as LocalScopedProduct[];
+  if (scope === 'supplier') return sqlite.prepare(`${base} where id_comerciante=? order by nombre`).all(Number(supplierId)) as LocalScopedProduct[];
+  if (!values.length) return [];
+  const marks = values.map(() => '?').join(',');
+  if (scope === 'barcode') return sqlite.prepare(`${base} where codigo_barra in (${marks}) order by nombre`).all(...values) as LocalScopedProduct[];
+  return sqlite.prepare(`${base} where lower(trim(marca)) in (${marks}) order by nombre`).all(...values.map((value) => value.trim().toLowerCase())) as LocalScopedProduct[];
+}
+type LocalScopedProduct = { id: number; name: string; barcode: string | null; brand: string | null; price: number };
+
+export function updateLocalPrices(input: PriceUpdateInput): PriceUpdateResult {
+  const sqlite = getDb(); if (!sqlite) throw new Error('Base local no disponible');
+  const changes = localProductsInScope(sqlite, input.scope, input.values, input.supplierId).map((product) => ({ id: product.id, name: product.name, barcode: product.barcode, brand: product.brand, old_price: Number(product.price || 0), new_price: computeNewPrice(Number(product.price || 0), input.mode, input.amount, input.roundTo) }));
+  if (!input.preview && changes.length) { const update = sqlite.prepare('update productos set precio=? where id=?'); sqlite.transaction(() => { for (const change of changes) update.run(change.new_price, change.id); })(); }
+  return { count: changes.length, items: changes.slice(0, 200), applied: !input.preview };
+}
+
+export function assignLocalSupplier(input: { scope: 'barcode' | 'brand'; values: string[]; supplierId: string | null }) {
+  const sqlite = getDb(); if (!sqlite) throw new Error('Base local no disponible');
+  const supplierId = input.supplierId ? localSupplierExists(sqlite, input.supplierId) : null;
+  const products = localProductsInScope(sqlite, input.scope, input.values);
+  const update = sqlite.prepare('update productos set id_comerciante=? where id=?');
+  sqlite.transaction(() => { for (const product of products) update.run(supplierId, product.id); })();
+  return { count: products.length };
+}
 export function createStock(input: { productId: number; lot?: number; expiry?: string; quantity: number }) { const sqlite = getDb(); if (!sqlite) throw new Error('Base local no disponible'); if (!sqlite.prepare('select id from productos where id=?').get(input.productId)) throw new Error('El producto no existe'); const result = sqlite.prepare('insert into stock (id_producto,lote,fecha_vencimiento,cantidad) values (?,?,?,?)').run(input.productId, input.lot || null, input.expiry || null, input.quantity); return String(result.lastInsertRowid); }
 export function getCustomers() { const sqlite = getDb(); if (!sqlite) return []; return sqlite.prepare('select id,nombre as name,saldo as balance from clientes order by nombre').all() as { id: number; name: string; balance: number }[]; }
 export function createCustomer(input: { name: string }) { const sqlite = getDb(); if (!sqlite) throw new Error('Base local no disponible'); const result = sqlite.prepare('insert into clientes (nombre) values (?)').run(input.name.trim()); return String(result.lastInsertRowid); }
