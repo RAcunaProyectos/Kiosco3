@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { BellRing, Boxes, Building2, LayoutDashboard, Lock, LogOut, PackageSearch, Receipt, ShoppingCart, Store, Truck, Users, WalletCards, X } from 'lucide-react';
+import { BellRing, Boxes, Building2, LayoutDashboard, Lock, LogOut, PackageSearch, Receipt, ShoppingCart, Store, Truck, UserCog, Users, WalletCards, X } from 'lucide-react';
 import { clearCachedPages, InstallAppButton } from '@/components/pwa';
 import type { AccountInfo } from '@/lib/account';
 import { supportLink } from '@/lib/support';
@@ -51,6 +51,7 @@ export function AppShell({ children, account }: { children: React.ReactNode; acc
       <div className="sidebar-spacer" />
       {showSubChip && <div className="sub-chip" title={`Vence el ${fmtDate(sub.endsAt)}`}><BellRing size={15} /><span>{sub.daysLeft === 1 ? 'Vence mañana' : `Vence en ${sub.daysLeft} días`}</span></div>}
       <div className="nav-section">Sesión</div>
+      {link({ label: 'Mi cuenta', href: '/app/cuenta', icon: UserCog })}
       <InstallAppButton />
       <button className="nav-item" onClick={logout} style={{ background: 'transparent', border: 0, textAlign: 'left' }}><LogOut size={17} /><span>Cerrar sesión</span></button>
       <div className="user-chip"><span className="avatar">{initials}</span><div><strong style={{ color: '#fff', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>{account.orgName}</strong><span style={{ color: '#8ea3bd' }}>{roleLabel(account)}</span></div></div>
