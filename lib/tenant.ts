@@ -63,7 +63,7 @@ export async function getTenantContext(): Promise<TenantContext | null> {
   ]);
   if (locationError || !location) throw new TenantError('La cuenta no tiene una sucursal activa.', 404);
   const state = subscriptionState(subscription?.current_period_end, subscription?.status === 'paused' || subscription?.status === 'canceled');
-  if (state.expired) throw new TenantError('La suscripción de este kiosco está vencida. Renovala para seguir usando Kioskontrol.', 402);
+  if (state.expired) throw new TenantError('La suscripción de este kiosco está vencida. Renovala para seguir usando Kioscontrol.', 402);
   return { supabase, userId: user.id, organizationId: membership.organization_id, locationId: location.id, role: membership.role, subscriptionEndsAt: subscription?.current_period_end ?? null };
 }
 

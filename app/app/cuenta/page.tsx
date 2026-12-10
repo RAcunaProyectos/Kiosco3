@@ -51,7 +51,7 @@ export default function AccountPage() {
       <section className="panel">
         <h2 style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ShieldCheck size={19} /> Tu contraseña es privada</h2>
         <ul style={{ lineHeight: 1.7, paddingLeft: 18, color: 'var(--ink)', fontSize: 14 }}>
-          <li>Se guarda <strong>cifrada</strong>: nadie puede verla, ni siquiera el administrador de Kioskontrol.</li>
+          <li>Se guarda <strong>cifrada</strong>: nadie puede verla, ni siquiera el administrador de Kioscontrol.</li>
           <li>Si la olvidás, el administrador solo puede darte una <strong>nueva</strong>; nunca puede saber cuál es la tuya.</li>
           <li>Al cambiarla, se cierra la sesión en cualquier otro teléfono o compu donde hayas entrado.</li>
         </ul>

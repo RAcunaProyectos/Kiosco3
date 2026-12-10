@@ -135,7 +135,7 @@ function AddUserForm({ account, onDone }: { account: Account; onDone: (c: Creden
 
 function CredentialsModal({ credentials, onClose }: { credentials: Credentials; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
-  const text = `Tu acceso a Kioskontrol 🛒\nEntrá en: ${typeof window !== 'undefined' ? window.location.origin : ''}/login\nUsuario: ${credentials.email}\nContraseña: ${credentials.password}\n\nTip: desde el celular abrí el link y tocá "Instalar app".`;
+  const text = `Tu acceso a Kioscontrol 🛒\nEntrá en: ${typeof window !== 'undefined' ? window.location.origin : ''}/login\nUsuario: ${credentials.email}\nContraseña: ${credentials.password}\n\nTip: desde el celular abrí el link y tocá "Instalar app".`;
   return <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Datos de acceso"><div className="modal-card" style={{ maxWidth: 460 }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2>{credentials.title}</h2><button className="btn btn-ghost" onClick={onClose} aria-label="Cerrar"><X size={16} /></button></div>
     <p className="panel-subtitle">Pasale estos datos al cliente. La contraseña no se vuelve a mostrar (si la pierde, generale una nueva).</p>

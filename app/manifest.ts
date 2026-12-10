@@ -3,8 +3,8 @@ import type { MetadataRoute } from 'next';
 /** Hace que la app se pueda instalar en el celular o la compu (ícono propio y pantalla completa). */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Kioskontrol — Punto de venta para kioscos',
-    short_name: 'Kioskontrol',
+    name: 'Kioscontrol — Punto de venta para kioscos',
+    short_name: 'Kioscontrol',
     description: 'Ventas, stock, caja y fiado de tu kiosco desde el celular o la compu.',
     id: '/app/pos',
     start_url: '/app/pos',
@@ -12,7 +12,7 @@ export default function manifest(): MetadataRoute.Manifest {
     display: 'standalone',
     orientation: 'any',
     background_color: '#f6f8fb',
-    theme_color: '#10243e',
+    theme_color: '#09090b',
     lang: 'es-AR',
     categories: ['business', 'productivity'],
     icons: [

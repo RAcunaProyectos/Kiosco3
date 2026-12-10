@@ -1,4 +1,4 @@
-/* Service worker de Kioskontrol: guarda los archivos de la app para que abra rápido y,
+/* Service worker de Kioscontrol: guarda los archivos de la app para que abra rápido y,
    si se corta internet, muestre la última versión de cada pantalla en vez de un error. */
 const VERSION = 'v1';
 const STATIC_CACHE = `kiosko-static-${VERSION}`;
