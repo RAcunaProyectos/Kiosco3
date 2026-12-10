@@ -1,8 +1,26 @@
 import { NextResponse } from 'next/server';
-import { getCloudCash } from '@/lib/cloud-store';
+import { cashCloseSchema } from '@/lib/cash';
+import { closeCloudCash, getCloudCash } from '@/lib/cloud-store';
 import { getTenantContext, TenantError } from '@/lib/tenant';
 import { closeCash, getCashSummary } from '@/lib/local-store';
 
 export const dynamic = 'force-dynamic';
+
 export async function GET() { try { const tenant = await getTenantContext(); return NextResponse.json(tenant ? await getCloudCash(tenant) : getCashSummary()); } catch (error) { if (error instanceof TenantError) return NextResponse.json({ error: error.message }, { status: error.status }); return NextResponse.json({ error: 'No se pudo cargar la caja.' }, { status: 500 }); } }
-export async function POST() { try { const tenant = await getTenantContext(); if (tenant) { const { data, error } = await tenant.supabase.rpc('close_cash_session', { target_org: tenant.organizationId, target_location: tenant.locationId }); if (error) return NextResponse.json({ error: error.message.includes('authorized') ? 'No tenés permisos para cerrar la caja.' : 'No se pudo cerrar la caja.' }, { status: error.message.includes('authorized') ? 403 : 409 }); return NextResponse.json(data, { status: 201 }); } return NextResponse.json(closeCash(), { status: 201 }); } catch (error) { if (error instanceof TenantError) return NextResponse.json({ error: error.message }, { status: error.status }); return NextResponse.json({ error: error instanceof Error ? error.message : 'No se pudo cerrar la caja.' }, { status: 409 }); } }
+
+/** Cierre de caja con arqueo opcional: `counted` es el efectivo contado en el cajón. */
+export async function POST(request: Request) {
+  const parsed = cashCloseSchema.safeParse(await request.json().catch(() => ({}))); if (!parsed.success) return NextResponse.json({ error: 'Ingresá un monto válido.' }, { status: 400 });
+  const counted = parsed.data.counted ?? null;
+  try {
+    const tenant = await getTenantContext();
+    if (tenant) return NextResponse.json(await closeCloudCash(tenant, counted), { status: 201 });
+    return NextResponse.json(closeCash(counted), { status: 201 });
+  } catch (error) {
+    if (error instanceof TenantError) return NextResponse.json({ error: error.message }, { status: error.status });
+    const message = error instanceof Error ? error.message : String((error as { message?: string })?.message || '');
+    if (message.includes('authorized')) return NextResponse.json({ error: 'No tenés permisos para cerrar la caja.' }, { status: 403 });
+    if (message.includes('no open cash session')) return NextResponse.json({ error: 'No hay ventas ni movimientos para cerrar.' }, { status: 409 });
+    return NextResponse.json({ error: error instanceof Error && !('code' in error) ? message : 'No se pudo cerrar la caja.' }, { status: 409 });
+  }
+}

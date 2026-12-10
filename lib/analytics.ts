@@ -6,6 +6,8 @@ export type DashboardProduct = {
   unit?: string | null;
   units: number;
   revenue: number;
+  /** Ganancia bruta del producto; null si no tiene costo cargado. */
+  profit?: number | null;
   stock: number;
   avgDailyUnits: number;
   weekdayUnits: Record<string, number>;
@@ -20,6 +22,11 @@ export type DashboardData = {
   revenue: number;
   average: number;
   credit: number;
+  /** Ganancia bruta de los productos vendidos que tienen costo cargado. */
+  profit: number;
+  /** Parte de la facturación (en $) cuyos productos tienen costo cargado: indica qué tan completa es la ganancia. */
+  costedRevenue: number;
+  itemsRevenue: number;
   daily: { day: string; value: number }[];
   recent: { id: string; time: string; method: string; total: number }[];
   topProducts: DashboardProduct[];

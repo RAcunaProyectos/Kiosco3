@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Percent, Truck } from 'lucide-react';
 import { formatARS } from '@/lib/domain';
-import { parseBarcodes, type PriceChange, type PriceScope } from '@/lib/pricing';
+import { parseBarcodes, type PriceChange, type PriceField, type PriceMode, type PriceScope } from '@/lib/pricing';
 
 type Supplier = { id: string | number; name: string };
 type Preview = { count: number; items: PriceChange[] };
@@ -47,45 +47,52 @@ function TargetFields({ scope, barcodes, setBarcodes, brand, setBrand, supplierI
 function PriceModal({ brands, suppliers, onClose }: { brands: string[]; suppliers: Supplier[]; onClose: () => void }) {
   const [scope, setScope] = useState<PriceScope>('barcode');
   const [barcodes, setBarcodes] = useState(''); const [brand, setBrand] = useState(''); const [supplierId, setSupplierId] = useState('');
-  const [mode, setMode] = useState<'percent' | 'fixed'>('percent');
+  const [mode, setMode] = useState<PriceMode>('percent');
+  const [field, setField] = useState<PriceField>('price');
   const [direction, setDirection] = useState<'up' | 'down'>('up');
   const [amount, setAmount] = useState(''); const [roundTo, setRoundTo] = useState(0);
   const [preview, setPreview] = useState<Preview | null>(null); const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const effectiveMode = scope === 'barcode' ? mode : 'percent';
+  const effectiveMode: PriceMode = scope !== 'barcode' && mode === 'fixed' ? 'percent' : mode;
+  const effectiveField: PriceField = effectiveMode === 'margin' ? 'price' : effectiveMode === 'fixed' && field === 'both' ? 'price' : field;
+  const touchesPrice = effectiveField !== 'cost';
+  const showCost = effectiveMode === 'margin' || effectiveField !== 'price';
   const reset = () => { setPreview(null); setMessage(null); };
   const change = <T,>(setter: (v: T) => void) => (value: T) => { setter(value); reset(); };
 
   function payload(isPreview: boolean) {
     const number = Number(amount.replace(',', '.'));
-    return { scope, values: scope === 'barcode' ? parseBarcodes(barcodes) : scope === 'brand' && brand ? [brand] : [], supplierId: scope === 'supplier' ? supplierId : undefined, mode: effectiveMode, amount: effectiveMode === 'percent' && direction === 'down' ? -number : number, roundTo: effectiveMode === 'percent' ? roundTo : 0, preview: isPreview };
+    return { scope, values: scope === 'barcode' ? parseBarcodes(barcodes) : scope === 'brand' && brand ? [brand] : [], supplierId: scope === 'supplier' ? supplierId : undefined, mode: effectiveMode, field: effectiveField, amount: effectiveMode === 'percent' && direction === 'down' ? -number : number, roundTo: touchesPrice && effectiveMode !== 'fixed' ? roundTo : 0, preview: isPreview };
   }
   async function run(isPreview: boolean) {
-    if (!amount.trim() || !Number.isFinite(Number(amount.replace(',', '.')))) { setMessage({ ok: false, text: effectiveMode === 'percent' ? 'Ingresá el porcentaje.' : 'Ingresá el precio nuevo.' }); return; }
+    if (!amount.trim() || !Number.isFinite(Number(amount.replace(',', '.')))) { setMessage({ ok: false, text: effectiveMode === 'fixed' ? 'Ingresá el valor nuevo.' : effectiveMode === 'margin' ? 'Ingresá el margen.' : 'Ingresá el porcentaje.' }); return; }
     setBusy(true); setMessage(null);
     try {
       const result = await postJson('/api/products/prices', payload(isPreview));
-      if (isPreview) { setPreview(result); if (!result.count) setMessage({ ok: false, text: 'Ningún producto coincide con ese filtro.' }); }
-      else { setPreview(null); setMessage({ ok: true, text: `Listo: ${result.count} ${result.count === 1 ? 'precio actualizado' : 'precios actualizados'}.` }); setTimeout(() => window.location.reload(), 1200); }
+      if (isPreview) { setPreview(result); if (!result.count) setMessage({ ok: false, text: effectiveMode === 'margin' || effectiveField === 'cost' ? 'Ningún producto coincide o no tienen costo cargado.' : 'Ningún producto coincide con ese filtro.' }); }
+      else { setPreview(null); setMessage({ ok: true, text: `Listo: ${result.count} ${result.count === 1 ? 'producto actualizado' : 'productos actualizados'}.` }); setTimeout(() => window.location.reload(), 1200); }
     } catch (error) { setMessage({ ok: false, text: error instanceof Error ? error.message : 'Error' }); }
     setBusy(false);
   }
 
-  return <Modal title="Actualizar precios" subtitle="Elegí qué productos cambiar y cuánto. Primero vas a ver los cambios antes de aplicarlos." onClose={onClose} wide>
-    <div className="field"><label>Cambiar precios por</label><Segmented value={scope} onChange={change(setScope)} options={(Object.keys(scopeLabels) as PriceScope[]).map((value) => ({ value, label: scopeLabels[value] }))} /></div>
+  const modeOptions: { value: PriceMode; label: string }[] = [{ value: 'percent', label: 'Subir o bajar %' }, { value: 'margin', label: 'Precio según margen' }, ...(scope === 'barcode' ? [{ value: 'fixed' as PriceMode, label: 'Valor exacto' }] : [])];
+  return <Modal title="Actualizar precios" subtitle="Elegí qué productos cambiar y cómo. Primero vas a ver los cambios antes de aplicarlos." onClose={onClose} wide>
+    <div className="field"><label>Productos</label><Segmented value={scope} onChange={change(setScope)} options={(Object.keys(scopeLabels) as PriceScope[]).map((value) => ({ value, label: scopeLabels[value] }))} /></div>
     <TargetFields scope={scope} barcodes={barcodes} setBarcodes={change(setBarcodes)} brand={brand} setBrand={change(setBrand)} supplierId={supplierId} setSupplierId={change(setSupplierId)} brands={brands} suppliers={suppliers} />
-    {scope === 'barcode' && <div className="field"><label>Tipo de cambio</label><Segmented value={mode} onChange={change(setMode)} options={[{ value: 'percent', label: 'Por porcentaje' }, { value: 'fixed', label: 'Precio nuevo exacto' }]} /></div>}
-    {effectiveMode === 'percent' ? <>
-      <div className="field"><label htmlFor="pt-amount">Porcentaje</label><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}><Segmented value={direction} onChange={change(setDirection)} options={[{ value: 'up', label: 'Subir' }, { value: 'down', label: 'Bajar' }]} /><div style={{ position: 'relative', flex: '1 1 120px' }}><input id="pt-amount" inputMode="decimal" value={amount} onChange={(e) => change(setAmount)(e.target.value)} placeholder="Ej: 3,5" style={{ paddingRight: 30 }} /><span style={{ position: 'absolute', right: 12, top: 11, color: 'var(--muted)' }}>%</span></div></div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>{quickPercents.map((p) => <button type="button" key={p} className="btn btn-ghost" style={{ padding: '4px 10px', fontSize: 12, border: '1px solid var(--line)' }} onClick={() => change(setAmount)(String(p))}>{direction === 'up' ? '+' : '−'}{p}%</button>)}</div></div>
-      <div className="field"><label htmlFor="pt-round">Redondear precio hacia arriba</label><select id="pt-round" value={roundTo} onChange={(e) => change(setRoundTo)(Number(e.target.value))}>{roundOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
-    </> : <div className="field"><label htmlFor="pt-fixed">Precio nuevo</label><input id="pt-fixed" inputMode="decimal" value={amount} onChange={(e) => change(setAmount)(e.target.value)} placeholder="Ej: 1500" /></div>}
+    <div className="field"><label>Qué hacer</label><Segmented value={effectiveMode} onChange={change(setMode)} options={modeOptions} /></div>
+    {effectiveMode === 'percent' && <div className="field"><label>Aplicar a</label><Segmented value={effectiveField} onChange={change(setField)} options={[{ value: 'price', label: 'Precio de venta' }, { value: 'cost', label: 'Costo' }, { value: 'both', label: 'Costo y precio' }]} />{effectiveField === 'both' && <small style={{ color: 'var(--muted)' }}>Ideal cuando el proveedor te sube: aumenta el costo y el precio en el mismo %, así mantenés tu margen.</small>}{effectiveField === 'cost' && <small style={{ color: 'var(--muted)' }}>Solo cambia el costo (el precio de venta queda igual). Se omiten los productos sin costo.</small>}</div>}
+    {effectiveMode === 'fixed' && <div className="field"><label>Valor de</label><Segmented value={effectiveField} onChange={change(setField)} options={[{ value: 'price', label: 'Precio de venta' }, { value: 'cost', label: 'Costo' }]} /></div>}
+    {effectiveMode === 'percent' && <div className="field"><label htmlFor="pt-amount">Porcentaje</label><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}><Segmented value={direction} onChange={change(setDirection)} options={[{ value: 'up', label: 'Subir' }, { value: 'down', label: 'Bajar' }]} /><div style={{ position: 'relative', flex: '1 1 120px' }}><input id="pt-amount" inputMode="decimal" value={amount} onChange={(e) => change(setAmount)(e.target.value)} placeholder="Ej: 3,5" style={{ paddingRight: 30 }} /><span style={{ position: 'absolute', right: 12, top: 11, color: 'var(--muted)' }}>%</span></div></div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>{quickPercents.map((p) => <button type="button" key={p} className="btn btn-ghost" style={{ padding: '4px 10px', fontSize: 12, border: '1px solid var(--line)' }} onClick={() => change(setAmount)(String(p))}>{direction === 'up' ? '+' : '−'}{p}%</button>)}</div></div>}
+    {effectiveMode === 'margin' && <div className="field"><label htmlFor="pt-margin">Margen de ganancia sobre el costo</label><div style={{ position: 'relative' }}><input id="pt-margin" inputMode="decimal" value={amount} onChange={(e) => change(setAmount)(e.target.value)} placeholder="Ej: 40" style={{ paddingRight: 30 }} /><span style={{ position: 'absolute', right: 12, top: 11, color: 'var(--muted)' }}>%</span></div><small style={{ color: 'var(--muted)' }}>Precio = costo + este %. Ej: costo $1.000 con 40% → $1.400. Solo productos con costo cargado.</small></div>}
+    {effectiveMode === 'fixed' && <div className="field"><label htmlFor="pt-fixed">{effectiveField === 'cost' ? 'Costo nuevo' : 'Precio nuevo'}</label><input id="pt-fixed" inputMode="decimal" value={amount} onChange={(e) => change(setAmount)(e.target.value)} placeholder="Ej: 1500" /></div>}
+    {touchesPrice && effectiveMode !== 'fixed' && <div className="field"><label htmlFor="pt-round">Redondear precio hacia arriba</label><select id="pt-round" value={roundTo} onChange={(e) => change(setRoundTo)(Number(e.target.value))}>{roundOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>}
 
     {message && <p role="status" style={{ fontSize: 13, color: message.ok ? 'var(--accent-dark)' : 'var(--danger)' }}>{message.text}</p>}
 
     {preview && preview.count > 0 && <div style={{ margin: '8px 0 14px' }}>
       <p style={{ fontSize: 13, margin: '0 0 8px' }}><strong>{preview.count}</strong> {preview.count === 1 ? 'producto va a cambiar' : 'productos van a cambiar'}{preview.count > preview.items.length ? ` (se muestran los primeros ${preview.items.length})` : ''}:</p>
-      <div style={{ maxHeight: 260, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 10 }}><table className="data-table" style={{ margin: 0 }}><thead><tr><th>Producto</th><th>Antes</th><th>Después</th><th>Diferencia</th></tr></thead><tbody>{preview.items.map((item) => { const diff = item.new_price - item.old_price; return <tr key={String(item.id)}><td>{item.name}{item.barcode ? <small style={{ display: 'block', color: 'var(--muted)' }}>{item.barcode}</small> : null}</td><td>{formatARS(item.old_price)}</td><td><strong>{formatARS(item.new_price)}</strong></td><td style={{ color: diff > 0 ? '#b74141' : diff < 0 ? '#18845f' : 'var(--muted)' }}>{diff > 0 ? '+' : diff < 0 ? '−' : ''}{formatARS(Math.abs(diff))}</td></tr>; })}</tbody></table></div>
+      <div style={{ maxHeight: 260, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 10 }}><table className="data-table" style={{ margin: 0 }}><thead><tr><th>Producto</th>{showCost && <th>Costo</th>}<th>Precio</th><th>Diferencia</th></tr></thead><tbody>{preview.items.map((item) => { const priceDiff = item.new_price - item.old_price; const costDiff = Number(item.new_cost ?? 0) - Number(item.old_cost ?? 0); const diff = effectiveField === 'cost' ? costDiff : priceDiff; return <tr key={String(item.id)}><td>{item.name}{item.barcode ? <small style={{ display: 'block', color: 'var(--muted)' }}>{item.barcode}</small> : null}</td>{showCost && <td>{item.old_cost === null || item.old_cost === undefined ? '—' : formatARS(item.old_cost)}{item.new_cost !== item.old_cost && item.new_cost !== null && item.new_cost !== undefined ? <> → <strong>{formatARS(item.new_cost)}</strong></> : null}</td>}<td>{formatARS(item.old_price)}{item.new_price !== item.old_price ? <> → <strong>{formatARS(item.new_price)}</strong></> : null}</td><td style={{ color: diff > 0 ? '#b74141' : diff < 0 ? '#18845f' : 'var(--muted)' }}>{diff > 0 ? '+' : diff < 0 ? '−' : ''}{formatARS(Math.abs(diff))}</td></tr>; })}</tbody></table></div>
     </div>}
 
     <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
