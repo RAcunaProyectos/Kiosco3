@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Percent, Truck } from 'lucide-react';
 import { formatARS } from '@/lib/domain';
+import { ScanButton } from '@/components/barcode-scanner';
 import { parseBarcodes, type PriceChange, type PriceField, type PriceMode, type PriceScope } from '@/lib/pricing';
 
 type Supplier = { id: string | number; name: string };
@@ -38,7 +39,7 @@ function Modal({ title, subtitle, onClose, children, wide }: { title: string; su
 }
 
 function TargetFields({ scope, barcodes, setBarcodes, brand, setBrand, supplierId, setSupplierId, brands, suppliers }: { scope: PriceScope; barcodes: string; setBarcodes: (v: string) => void; brand: string; setBrand: (v: string) => void; supplierId: string; setSupplierId: (v: string) => void; brands: string[]; suppliers: Supplier[] }) {
-  if (scope === 'barcode') return <div className="field"><label htmlFor="pt-barcodes">Códigos de barras</label><textarea id="pt-barcodes" value={barcodes} onChange={(e) => setBarcodes(e.target.value)} rows={3} placeholder="Escaneá o pegá uno o varios códigos (separados por espacio, coma o renglón)" style={{ width: '100%', border: '1px solid var(--line)', borderRadius: 10, padding: '11px 12px', font: 'inherit', resize: 'vertical' }} />{parseBarcodes(barcodes).length > 1 && <small style={{ color: 'var(--muted)' }}>{parseBarcodes(barcodes).length} códigos</small>}</div>;
+  if (scope === 'barcode') return <div className="field"><label htmlFor="pt-barcodes" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>Códigos de barras <ScanButton continuous label="Escanear" title="Escanear códigos con la cámara" onCode={(code) => setBarcodes(barcodes.trim() ? `${barcodes.trim()}\n${code}` : code)} /></label><textarea id="pt-barcodes" value={barcodes} onChange={(e) => setBarcodes(e.target.value)} rows={3} placeholder="Escaneá o pegá uno o varios códigos (separados por espacio, coma o renglón)" style={{ width: '100%', border: '1px solid var(--line)', borderRadius: 10, padding: '11px 12px', font: 'inherit', resize: 'vertical' }} />{parseBarcodes(barcodes).length > 1 && <small style={{ color: 'var(--muted)' }}>{parseBarcodes(barcodes).length} códigos</small>}</div>;
   if (scope === 'brand') return <div className="field"><label htmlFor="pt-brand">Marca</label>{brands.length ? <select id="pt-brand" value={brand} onChange={(e) => setBrand(e.target.value)}><option value="">Elegí una marca…</option>{brands.map((b) => <option key={b} value={b}>{b}</option>)}</select> : <small style={{ color: 'var(--muted)' }}>Tus productos todavía no tienen marca cargada.</small>}</div>;
   if (scope === 'supplier') return <div className="field"><label htmlFor="pt-supplier">Proveedor</label>{suppliers.length ? <select id="pt-supplier" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}><option value="">Elegí un proveedor…</option>{suppliers.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}</select> : <small style={{ color: 'var(--muted)' }}>Todavía no hay proveedores. Creálos en <a href="/app/proveedores">Proveedores</a> y vinculalos con “Asignar proveedor”.</small>}</div>;
   return <p className="panel-subtitle" style={{ margin: '14px 0' }}>Se van a cambiar <strong>todos</strong> los productos activos del catálogo.</p>;

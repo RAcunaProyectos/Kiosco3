@@ -17,7 +17,7 @@ export default async function ProductsPage() {
     action="Nuevo producto" createEndpoint="/api/products" editEndpoint="/api/products" deleteLabel="Eliminar producto"
     createFields={[
       { name: 'name', label: 'Nombre', required: true },
-      { name: 'barcode', label: 'Código de barras', required: false },
+      { name: 'barcode', label: 'Código de barras', type: 'barcode', required: false },
       { name: 'brand', label: 'Marca', required: false },
       { name: 'supplierId', label: 'Proveedor', required: false, options: supplierOptions },
       { name: 'cost', label: 'Costo (lo que te sale)', type: 'number', required: false, hint: 'Opcional. Sirve para calcular tu ganancia y remarcar por margen.' },
