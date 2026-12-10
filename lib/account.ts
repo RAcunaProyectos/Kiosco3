@@ -2,7 +2,7 @@ import 'server-only';
 import { cookies } from 'next/headers';
 import { createSupabaseServerClient } from '@/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase-admin';
-import { isCloudConfigured, TenantError } from '@/lib/tenant';
+import { getSessionUser, isCloudConfigured, TenantError } from '@/lib/tenant';
 import { subscriptionState, type SubscriptionState } from '@/lib/subscription';
 
 export type AccountRole = 'owner' | 'manager' | 'cashier' | 'viewer';
@@ -32,7 +32,7 @@ export async function getAccountInfo(): Promise<AccountInfo> {
     return { mode: 'local', email, role: 'owner', isOwner: true, isPlatformAdmin: false, orgName: 'Kiosco local', subscription: null };
   }
   const supabase = await createSupabaseServerClient();
-  const { data: { user } } = supabase ? await supabase.auth.getUser() : { data: { user: null } };
+  const user = supabase ? await getSessionUser(supabase) : null;
   if (!supabase || !user) throw new TenantError('La sesión expiró. Volvé a ingresar.', 401);
   const [{ data: membership }, isPlatformAdmin] = await Promise.all([
     supabase.from('memberships').select('organization_id, role, organizations(name)').eq('user_id', user.id).order('created_at', { ascending: true }).limit(1).maybeSingle(),

@@ -16,7 +16,9 @@ export async function middleware(request: NextRequest) {
   const remember = request.cookies.get('kiosco_remember')?.value !== '0';
   let response = NextResponse.next({ request });
   const supabase = createServerClient(supabaseUrl, supabaseKey, { cookies: { getAll: () => request.cookies.getAll(), setAll: (values) => values.forEach(({ name, value, options }) => { const opts = { ...options }; if (!remember) { delete opts.maxAge; delete opts.expires; } response.cookies.set(name, value, opts); }) } });
-  const { data: { user } } = await supabase.auth.getUser();
+  // getClaims verifica la firma del token acá mismo (claves asimétricas): no viaja a Supabase en cada pantalla.
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const user = claimsData?.claims?.sub ? claimsData.claims : null;
   if (isLogin) {
     if (!user) return response;
     // Sesión abierta: entra directo sin volver a escribir email y contraseña.

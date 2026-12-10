@@ -28,12 +28,25 @@ export function isCloudConfigured() {
  * Resolves the tenant exclusively from the authenticated Supabase session.
  * IDs received from the browser must never be trusted for authorization.
  */
+type AuthClient = { auth: { getClaims: () => Promise<{ data: { claims?: { sub?: string; email?: string } } | null; error: unknown }> } };
+
+/**
+ * Usuario de la sesión verificando la firma del token en el servidor (sin ir a Supabase Auth).
+ * Las consultas igual pasan por RLS con ese mismo token, así que la seguridad de los datos no cambia.
+ */
+export async function getSessionUser(supabase: unknown): Promise<{ id: string; email: string } | null> {
+  const { data, error } = await (supabase as AuthClient).auth.getClaims();
+  const claims = data?.claims;
+  if (error || !claims?.sub) return null;
+  return { id: claims.sub, email: claims.email || '' };
+}
+
 export async function getTenantContext(): Promise<TenantContext | null> {
   if (!isCloudConfigured()) return null;
   const supabase = await createSupabaseServerClient();
   if (!supabase) return null;
-  const { data: { user }, error: userError } = await supabase.auth.getUser();
-  if (userError || !user) throw new TenantError('La sesión expiró. Volvé a ingresar.', 401);
+  const user = await getSessionUser(supabase);
+  if (!user) throw new TenantError('La sesión expiró. Volvé a ingresar.', 401);
   const { data: membership, error: membershipError } = await supabase
     .from('memberships')
     .select('organization_id, role')
@@ -43,16 +56,12 @@ export async function getTenantContext(): Promise<TenantContext | null> {
     .maybeSingle();
   if (membershipError) throw new TenantError('No se pudo resolver la cuenta.', 403);
   if (!membership) throw new TenantError('Tu usuario todavía no tiene un kiosco configurado.', 403);
-  const { data: location, error: locationError } = await supabase
-    .from('locations')
-    .select('id')
-    .eq('organization_id', membership.organization_id)
-    .eq('active', true)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
+  // Sucursal y suscripción en paralelo: un viaje a la base en vez de dos.
+  const [{ data: location, error: locationError }, { data: subscription }] = await Promise.all([
+    supabase.from('locations').select('id').eq('organization_id', membership.organization_id).eq('active', true).order('created_at', { ascending: true }).limit(1).maybeSingle(),
+    supabase.from('subscriptions').select('status, current_period_end').eq('organization_id', membership.organization_id).maybeSingle(),
+  ]);
   if (locationError || !location) throw new TenantError('La cuenta no tiene una sucursal activa.', 404);
-  const { data: subscription } = await supabase.from('subscriptions').select('status, current_period_end').eq('organization_id', membership.organization_id).maybeSingle();
   const state = subscriptionState(subscription?.current_period_end, subscription?.status === 'paused' || subscription?.status === 'canceled');
   if (state.expired) throw new TenantError('La suscripción de este kiosco está vencida. Renovala para seguir usando Kioskontrol.', 402);
   return { supabase, userId: user.id, organizationId: membership.organization_id, locationId: location.id, role: membership.role, subscriptionEndsAt: subscription?.current_period_end ?? null };
