@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { BellRing, Boxes, Building2, LayoutDashboard, Lock, LogOut, PackageSearch, Receipt, ShoppingCart, Store, Truck, UserCog, Users, WalletCards, X } from 'lucide-react';
 import { clearCachedPages, InstallAppButton } from '@/components/pwa';
+import { RegisterPicker } from '@/components/register-picker';
 import type { AccountInfo } from '@/lib/account';
 import { supportLink } from '@/lib/support';
 
@@ -57,7 +58,7 @@ export function AppShell({ children, account }: { children: React.ReactNode; acc
       <div className="user-chip"><span className="avatar">{initials}</span><div><strong style={{ color: '#fff', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>{account.orgName}</strong><span style={{ color: '#8ea3bd' }}>{roleLabel(account)}</span></div></div>
     </aside>
     <div className="app-main">
-      <header className="topbar"><div className="topbar-left"><span className="crumb">Kioskontrol /</span><select className="context-select" aria-label="Seleccionar sucursal" defaultValue="principal"><option value="principal">Sucursal principal</option></select></div><div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><span className="topbar-currency" style={{ fontSize: 12, color: 'var(--muted)' }}>{account.email}</span><span className="avatar">{initials}</span></div></header>
+      <header className="topbar"><div className="topbar-left"><span className="crumb">Kioskontrol /</span><RegisterPicker /></div><div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><span className="topbar-currency" style={{ fontSize: 12, color: 'var(--muted)' }}>{account.email}</span><span className="avatar">{initials}</span></div></header>
       <main className="main-content">{blocked ? <ExpiredScreen account={account} /> : forbidden ? null : children}</main>
     </div>
     {!blocked && account.isOwner && sub?.warn && <RenewalNotice daysLeft={sub.daysLeft} endsAt={sub.endsAt} orgName={account.orgName} />}

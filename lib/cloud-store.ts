@@ -1,7 +1,7 @@
 import type { TenantContext } from '@/lib/tenant';
 import { buildRecommendations, weekdayLabels, type DashboardData, type DashboardProduct } from '@/lib/analytics';
 import type { PriceChange, PriceUpdateInput, PriceUpdateResult } from '@/lib/pricing';
-import { normalizeCashSummary, type CashMovementType, type CashSummary } from '@/lib/cash';
+import { normalizeCashOverview, type CashMovementType, type CashOverview, type CashRegister } from '@/lib/cash';
 
 export async function getCloudProducts(ctx: TenantContext, query = '', page = 1, pageSize = 25) {
   let request = ctx.supabase.from('products').select('id,barcode,name,brand,price,cost,min_stock,measure,unit,supplier_id,suppliers(name)', { count: 'exact' }).eq('organization_id', ctx.organizationId).eq('active', true);
@@ -39,9 +39,12 @@ export async function getCloudSummary(ctx: TenantContext, from: string, to: stri
   return result;
 }
 
-export async function getCloudCash(ctx: TenantContext): Promise<CashSummary> { const { data, error } = await ctx.supabase.rpc('open_cash_summary', { target_org: ctx.organizationId, target_location: ctx.locationId }); if (error) throw error; return normalizeCashSummary(data as Record<string, unknown>); }
-export async function addCloudCashMovement(ctx: TenantContext, input: { type: CashMovementType; amount: number; note?: string }) { const { data, error } = await ctx.supabase.rpc('add_cash_movement', { target_org: ctx.organizationId, target_location: ctx.locationId, kind: input.type, movement_amount: input.amount, movement_note: input.note || null }); if (error) throw error; return String(data); }
-export async function closeCloudCash(ctx: TenantContext, counted: number | null) { const { data, error } = await ctx.supabase.rpc('close_cash_register', { target_org: ctx.organizationId, target_location: ctx.locationId, counted }); if (error) throw error; return data as Record<string, unknown>; }
+export async function getCloudCash(ctx: TenantContext): Promise<CashOverview> { const { data, error } = await ctx.supabase.rpc('cash_overview', { target_org: ctx.organizationId, target_location: ctx.locationId }); if (error) throw error; return normalizeCashOverview(data as Record<string, unknown>); }
+export async function addCloudCashMovement(ctx: TenantContext, input: { type: CashMovementType; amount: number; note?: string; registerId?: string }) { const { data, error } = await ctx.supabase.rpc('register_cash_movement', { target_org: ctx.organizationId, target_location: ctx.locationId, target_register: input.registerId || null, kind: input.type, movement_amount: input.amount, movement_note: input.note || null }); if (error) throw error; return String(data); }
+export async function closeCloudCash(ctx: TenantContext, counted: number | null, registerId?: string) { const { data, error } = await ctx.supabase.rpc('close_register', { target_org: ctx.organizationId, target_location: ctx.locationId, target_register: registerId || null, counted }); if (error) throw error; return data as Record<string, unknown>; }
+/** Cajas de la sucursal (las ve cualquier usuario, para elegir en qué caja está). */
+export async function getCloudRegisters(ctx: TenantContext): Promise<CashRegister[]> { const { data, error } = await ctx.supabase.from('cash_registers').select('id, name').eq('organization_id', ctx.organizationId).eq('location_id', ctx.locationId).eq('active', true).order('created_at'); if (error) throw error; return (data || []).map((r) => ({ id: String(r.id), name: String(r.name) })); }
+export async function manageCloudRegister(ctx: TenantContext, action: 'create' | 'rename' | 'remove', id?: string, name?: string) { const { data, error } = await ctx.supabase.rpc('manage_cash_register', { target_org: ctx.organizationId, target_location: ctx.locationId, action, target_register: id || null, register_name: name || null }); if (error) throw error; return String(data); }
 export async function getCloudAlerts(ctx: TenantContext) { const { data, error } = await ctx.supabase.rpc('stock_alerts', { target_org: ctx.organizationId, target_location: ctx.locationId, days_ahead: 30 }); if (error) throw error; return data as { lowStock: unknown[]; expiring: unknown[] }; }
 export async function updateCloudProduct(ctx: TenantContext, id: string, input: { name: string; barcode?: string; brand?: string; price: number; measure?: number; unit?: string; supplierId?: string; cost?: number | null; minStock?: number }) {
   const supplierId = await assertCloudSupplier(ctx, input.supplierId || null);

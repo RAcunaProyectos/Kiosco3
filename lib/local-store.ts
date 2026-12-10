@@ -2,7 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import Database from 'better-sqlite3';
 import { buildRecommendations, weekdayLabels, type DashboardData, type DashboardProduct } from '@/lib/analytics';
-import { expectedCash, type CashMovement, type CashMovementType, type CashSummary, type CashTotals } from '@/lib/cash';
+import { buildOverview, expectedCash, type CashOverview, type CashMovement, type CashMovementType, type CashSummary, type CashTotals } from '@/lib/cash';
 import { computePriceChange, type PriceScope, type PriceUpdateInput, type PriceUpdateResult } from '@/lib/pricing';
 
 type Db = InstanceType<typeof Database>;
@@ -155,6 +155,13 @@ export function getCashSummary(): CashSummary {
   const movements = (sqlite.prepare('select id, tipo as type, monto as amount, nota as note, created_at as createdAt from movimientos_caja where cierre_id is null order by id desc').all() as CashMovement[]);
   const lastClosed = last ? { ...localCashTotals(sqlite, previous?.lastPaymentId || 0, last.lastPaymentId, last.id), closedAt: last.closedAt, counted: last.contado, difference: last.diferencia } : null;
   return { ...current, open: current.sales > 0 || movements.length > 0, movements, lastClosed };
+}
+/** Modo local (desarrollo): una sola caja. */
+export function getLocalCashOverview(): CashOverview {
+  const summary = getCashSummary();
+  const today = new Date().toISOString().slice(0, 10);
+  const closedToday = summary.lastClosed && String(summary.lastClosed.closedAt).slice(0, 10) === today ? [{ ...summary.lastClosed, registerId: 'local', name: 'Caja 1' }] : [];
+  return buildOverview([{ ...summary, registerId: 'local', name: 'Caja 1' }], closedToday, false);
 }
 export function addLocalCashMovement(input: { type: CashMovementType; amount: number; note?: string }) { const sqlite = getDb(); if (!sqlite) throw new Error('Base local no disponible'); return String(sqlite.prepare('insert into movimientos_caja (tipo,monto,nota) values (?,?,?)').run(input.type, input.amount, input.note?.trim() || null).lastInsertRowid); }
 export function closeCash(counted?: number | null) {
