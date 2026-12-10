@@ -1,8 +1,17 @@
-'use client';
-
 import Link from 'next/link';
-import { FormEvent, useState } from 'react';
-import { ArrowRight, Store } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { MessageCircle, Store } from 'lucide-react';
+import { supportLink } from '@/lib/support';
 
-export default function RegisterPage() { const router = useRouter(); const [loading, setLoading] = useState(false); const [error, setError] = useState(''); const [verification, setVerification] = useState(false); async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setLoading(true); setError(''); const data = Object.fromEntries(new FormData(event.currentTarget)); const response = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); const body = await response.json().catch(() => ({})); if (response.ok && body.needsVerification) setVerification(true); else if (response.ok) router.push('/app/onboarding'); else setError(body.error || 'No pudimos crear la cuenta. Verificá los datos.'); setLoading(false); } return <main className="auth-page"><section className="auth-card"><Link href="/" className="brand"><span className="brand-mark"><Store size={18} /></span><span>Kioskontrol</span></Link><h1>{verification ? 'Verificá tu correo' : 'Empezá a ordenar tu negocio'}</h1><p>{verification ? 'Te enviamos un enlace para confirmar tu cuenta. Después de confirmarlo, volvé a ingresar para configurar tu kiosco.' : 'Creá tu cuenta y configurá tu primer kiosco en menos de 5 minutos.'}</p>{!verification && <form onSubmit={submit}><div className="field"><label htmlFor="name">Tu nombre</label><input id="name" name="name" required placeholder="Tu nombre" /></div><div className="field"><label htmlFor="email">Email de trabajo</label><input id="email" name="email" type="email" required autoComplete="email" placeholder="vos@ejemplo.com" /></div><div className="field"><label htmlFor="password">Contraseña</label><input id="password" name="password" type="password" minLength={8} required autoComplete="new-password" placeholder="Mínimo 8 caracteres" /></div>{error && <p role="alert" style={{ color: 'var(--danger)', fontSize: 13 }}>{error}</p>}<button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={loading}>{loading ? 'Creando…' : 'Crear cuenta gratis'} <ArrowRight size={16} /></button></form>}<p style={{ fontSize: 12, marginTop: 18 }}>Al registrarte aceptás nuestros términos y política de privacidad.</p><div style={{ fontSize: 13, textAlign: 'center' }}>¿Ya tenés cuenta? <Link href="/login" style={{ color: 'var(--accent-dark)', fontWeight: 700 }}>Ingresar</Link></div></section></main>; }
+export const metadata = { title: 'Pedí tu acceso · Kioskontrol' };
+
+/** El alta es solo por pedido: el administrador crea la cuenta y te pasa usuario y contraseña. */
+export default function AccessRequestPage() {
+  const whatsapp = supportLink('Hola! Quiero usar Kioskontrol en mi kiosco.');
+  return <main className="auth-page"><section className="auth-card">
+    <Link href="/" className="brand"><span className="brand-mark"><Store size={18} /></span><span>Kioskontrol</span></Link>
+    <h1>Pedí tu acceso</h1>
+    <p>Las cuentas se crean a pedido. Escribinos, te armamos el kiosco y te pasamos tu usuario y contraseña para empezar a vender hoy mismo.</p>
+    {whatsapp ? <a className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }} href={whatsapp} target="_blank" rel="noreferrer"><MessageCircle size={17} /> Escribir por WhatsApp</a> : <p className="panel-subtitle">Comunicate con quien te recomendó Kioskontrol para pedir tu cuenta.</p>}
+    <p style={{ marginTop: 18, fontSize: 14 }}>¿Ya tenés usuario? <Link href="/login">Ingresá acá</Link></p>
+  </section></main>;
+}

@@ -1,19 +1,19 @@
 import { NextResponse } from 'next/server';
 import { cashCloseSchema } from '@/lib/cash';
 import { closeCloudCash, getCloudCash } from '@/lib/cloud-store';
-import { getTenantContext, TenantError } from '@/lib/tenant';
+import { getTenantContext, TenantError, ownerOnlyError } from '@/lib/tenant';
 import { closeCash, getCashSummary } from '@/lib/local-store';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() { try { const tenant = await getTenantContext(); return NextResponse.json(tenant ? await getCloudCash(tenant) : getCashSummary()); } catch (error) { if (error instanceof TenantError) return NextResponse.json({ error: error.message }, { status: error.status }); return NextResponse.json({ error: 'No se pudo cargar la caja.' }, { status: 500 }); } }
+export async function GET() { try { const tenant = await getTenantContext(); const denied = ownerOnlyError(tenant); if (denied) return NextResponse.json({ error: denied.error }, { status: denied.status }); return NextResponse.json(tenant ? await getCloudCash(tenant) : getCashSummary()); } catch (error) { if (error instanceof TenantError) return NextResponse.json({ error: error.message }, { status: error.status }); return NextResponse.json({ error: 'No se pudo cargar la caja.' }, { status: 500 }); } }
 
 /** Cierre de caja con arqueo opcional: `counted` es el efectivo contado en el cajón. */
 export async function POST(request: Request) {
   const parsed = cashCloseSchema.safeParse(await request.json().catch(() => ({}))); if (!parsed.success) return NextResponse.json({ error: 'Ingresá un monto válido.' }, { status: 400 });
   const counted = parsed.data.counted ?? null;
   try {
-    const tenant = await getTenantContext();
+    const tenant = await getTenantContext(); const denied = ownerOnlyError(tenant); if (denied) return NextResponse.json({ error: denied.error }, { status: denied.status });
     if (tenant) return NextResponse.json(await closeCloudCash(tenant, counted), { status: 201 });
     return NextResponse.json(closeCash(counted), { status: 201 });
   } catch (error) {

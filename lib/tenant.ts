@@ -1,5 +1,6 @@
 import { createSupabaseServerClient } from '@/supabase/server';
 import { env } from '@/lib/env';
+import { subscriptionState } from '@/lib/subscription';
 
 export type TenantContext = {
   supabase: NonNullable<Awaited<ReturnType<typeof createSupabaseServerClient>>>;
@@ -7,11 +8,12 @@ export type TenantContext = {
   organizationId: string;
   locationId: string;
   role: 'owner' | 'manager' | 'cashier' | 'viewer';
+  subscriptionEndsAt: string | null;
 };
 
 export class TenantError extends Error {
-  status: 401 | 403 | 404;
-  constructor(message: string, status: 401 | 403 | 404 = 401) {
+  status: 401 | 402 | 403 | 404;
+  constructor(message: string, status: 401 | 402 | 403 | 404 = 401) {
     super(message);
     this.name = 'TenantError';
     this.status = status;
@@ -50,10 +52,22 @@ export async function getTenantContext(): Promise<TenantContext | null> {
     .limit(1)
     .maybeSingle();
   if (locationError || !location) throw new TenantError('La cuenta no tiene una sucursal activa.', 404);
-  return { supabase, userId: user.id, organizationId: membership.organization_id, locationId: location.id, role: membership.role };
+  const { data: subscription } = await supabase.from('subscriptions').select('status, current_period_end').eq('organization_id', membership.organization_id).maybeSingle();
+  const state = subscriptionState(subscription?.current_period_end, subscription?.status === 'paused' || subscription?.status === 'canceled');
+  if (state.expired) throw new TenantError('La suscripción de este kiosco está vencida. Renovala para seguir usando Kioskontrol.', 402);
+  return { supabase, userId: user.id, organizationId: membership.organization_id, locationId: location.id, role: membership.role, subscriptionEndsAt: subscription?.current_period_end ?? null };
 }
 
 export function tenantErrorResponse(error: unknown) {
   const tenantError = error instanceof TenantError ? error : null;
   return { error: tenantError?.message || 'No se pudo resolver la cuenta.', status: tenantError?.status || 500 };
+}
+
+/** Dueño o encargado: los únicos que ven ventas, resumen y caja. */
+export function isOwnerRole(role: TenantContext['role']) { return role === 'owner' || role === 'manager'; }
+
+/** Corta con 403 si quien llama es empleado (modo nube). En modo local no hay roles. */
+export function ownerOnlyError(tenant: TenantContext | null) {
+  if (tenant && !isOwnerRole(tenant.role)) return { error: 'Solo el dueño del kiosco puede ver esta información.', status: 403 as const };
+  return null;
 }
