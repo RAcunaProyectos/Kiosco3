@@ -1,0 +1,20 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { CheckCircle2, LockKeyhole, RefreshCw, WalletCards } from 'lucide-react';
+import { formatARS } from '@/lib/domain';
+
+type Closed = { closedAt: string; sales: number; cash: number; transfer: number; card: number; credit: number; total: number };
+type Cash = { cash: number; transfer: number; card: number; credit: number; total: number; sales: number; lastClosedAt: string | null; lastClosed: Closed | null; canClose: boolean };
+const empty: Cash = { cash: 0, transfer: 0, card: 0, credit: 0, total: 0, sales: 0, lastClosedAt: null, lastClosed: null, canClose: false };
+
+export default function CajaPage() {
+  const [cash, setCash] = useState<Cash>(empty); const [loading, setLoading] = useState(true); const [closing, setClosing] = useState(false); const [message, setMessage] = useState('');
+  async function refresh() { setLoading(true); const response = await fetch('/api/cash'); if (response.ok) setCash(await response.json()); setLoading(false); }
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void refresh(); }, []);
+  async function closeRegister() { setClosing(true); setMessage(''); const response = await fetch('/api/cash', { method: 'POST' }); const body = await response.json().catch(() => ({})); if (response.ok) { setMessage('Caja cerrada correctamente.'); await refresh(); } else setMessage(body.error || 'No se pudo cerrar la caja.'); setClosing(false); }
+  return <><div className="page-heading"><div><h1>Caja</h1><p>{cash.lastClosedAt ? `Caja abierta desde el último cierre · ${cash.sales} ventas nuevas` : 'Caja del día actual · se inicia con la primera venta'}</p></div><button className="btn btn-secondary" onClick={() => void refresh()} disabled={loading}><RefreshCw size={15} /> Actualizar</button></div><section className="panel" style={{ maxWidth: 760 }}><div className="kpi-top"><span>Total de la caja abierta</span><WalletCards size={18} color="var(--accent-dark)" /></div><strong style={{ display: 'block', fontSize: 42, margin: '14px 0' }}>{formatARS(cash.total)}</strong><p className="panel-subtitle">{cash.sales} ventas incluidas en este cierre</p><div className="cash-breakdown"><CashLine label="Efectivo" value={cash.cash} /><CashLine label="Transferencia" value={cash.transfer} /><CashLine label="Tarjeta" value={cash.card} /><CashLine label="Fiado" value={cash.credit} /></div>{message && <p role="status" style={{ color: message.startsWith('Caja cerrada') ? 'var(--accent-dark)' : 'var(--danger)', fontSize: 13 }}>{message}</p>}<button className="btn btn-primary" style={{ marginTop: 20 }} onClick={() => void closeRegister()} disabled={!cash.canClose || closing}><LockKeyhole size={15} /> {closing ? 'Cerrando…' : 'Cierre de caja'}</button>{!cash.canClose && <p style={{ marginTop: 10, fontSize: 12, color: 'var(--muted)' }}>El botón se habilita cuando haya una venta desde el último cierre.</p>}{message.startsWith('Caja cerrada') && <p style={{ display: 'flex', gap: 7, alignItems: 'center', marginTop: 14, color: 'var(--accent-dark)', fontSize: 13 }}><CheckCircle2 size={16} /> La próxima venta abrirá una caja nueva automáticamente.</p>}</section>{cash.lastClosed && <section className="panel" style={{ maxWidth: 760, marginTop: 20 }}><h2>Último cierre</h2><p className="panel-subtitle">{cash.lastClosed.closedAt} · {cash.lastClosed.sales} ventas</p><strong style={{ display: 'block', fontSize: 28, margin: '10px 0' }}>{formatARS(cash.lastClosed.total)}</strong><div className="cash-breakdown"><CashLine label="Efectivo" value={cash.lastClosed.cash} /><CashLine label="Transferencia" value={cash.lastClosed.transfer} /><CashLine label="Tarjeta" value={cash.lastClosed.card} /><CashLine label="Fiado" value={cash.lastClosed.credit} /></div></section>}</>;
+}
+
+function CashLine({ label, value }: { label: string; value: number }) { return <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--line)', fontSize: 14 }}><span>{label}</span><strong>{formatARS(value)}</strong></div>; }

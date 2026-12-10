@@ -1,0 +1,12 @@
+import { TablePage } from '@/components/table-page';
+import { formatPresentation } from '@/lib/domain';
+import { getCloudProducts } from '@/lib/cloud-store';
+import { getTenantContext } from '@/lib/tenant';
+import { getProductPage } from '@/lib/local-store';
+
+export const dynamic = 'force-dynamic';
+
+export default async function ProductsPage() {
+  const tenant = await getTenantContext(); const catalog = tenant ? await getCloudProducts(tenant, '', 1, 25) : getProductPage('', 1, 25);
+  return <TablePage title="Productos" subtitle={`${catalog.total.toLocaleString('es-AR')} productos cargados · podés importar tu CSV de códigos de barras`} action="Nuevo producto" createEndpoint="/api/products" createFields={[{ name: 'name', label: 'Nombre', required: true }, { name: 'barcode', label: 'Código de barras', required: false }, { name: 'brand', label: 'Marca', required: false }, { name: 'measure', label: 'Tamaño / cantidad', type: 'number', required: false }, { name: 'unit', label: 'Unidad (ml, L, gr, kg…)', required: false }, { name: 'price', label: 'Precio', type: 'number', required: true }]} exportCsv importCsvEndpoint="/api/products/import" remoteSearchEndpoint="/api/products" searchPlaceholder="Buscar por nombre, marca o código de barras…" empty="Todavía no hay productos. Creá el primero para empezar." columns={[{ key: 'name', label: 'Producto' }, { key: 'presentation', label: 'Presentación' }, { key: 'barcode', label: 'Código' }, { key: 'brand', label: 'Marca' }, { key: 'price', label: 'Precio' }, { key: 'stock', label: 'Stock' }, { key: 'status', label: 'Estado' }]} rows={catalog.rows.map((p: any) => ({ id: p.id, name: p.name, presentation: formatPresentation(p.measure, p.unit) || '—', barcode: p.barcode || '—', brand: p.brand || '—', price: Number(p.price || 0), stock: `${Number(p.stock || 0)} u.`, status: 'Activo' }))} />;
+}
